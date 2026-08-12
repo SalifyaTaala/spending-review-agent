@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Spending review agent</title>
+<script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  body { font-family: 'Inter', sans-serif; }
+  .font-voice { font-family: 'Fraunces', serif; }
+  .font-mono { font-family: 'JetBrains Mono', monospace; }
+  .results::-webkit-scrollbar { width: 6px; }
+  .results::-webkit-scrollbar-thumb { background: #D8D3C4; border-radius: 3px; }
+</style>
+</head>
+<body class="bg-[#FAF8F3]">
+<div id="root"></div>
+
+<script type="text/babel">
+{% raw %}
+const { useState, useRef } = React;
+
+function ErrorBanner({ message, onDismiss }) {
+  if (!message) return null;
+  return (
+    <div className="bg-[#3A1F1B] border border-[#5C2E27] rounded-md px-4 py-3 flex items-start gap-3">
+      <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ background: "#E08A7D" }}></span>
+      <p className="text-[13px] text-[#F2C4BB] leading-relaxed flex-1">{message}</p>
+      <button onClick={onDismiss} className="text-[#E08A7D] text-[13px] hover:text-[#F2C4BB] shrink-0">×</button>
+    </div>
+  );
+}
+
+function FlagCard({ flag, index }) {
+  return (
+    <div className="bg-white border border-[#E8E3D6] rounded-lg px-6 py-5">
+      <div className="flex items-start gap-3">
+        <span className="w-6 h-6 shrink-0 rounded-full bg-[#FAEEDA] text-[#854F0B] font-mono text-[11px] flex items-center justify-center mt-0.5">
+          {index + 1}
+        </span>
+        <div>
+          <p className="text-[15px] font-medium text-[#2A2823] mb-1.5">{flag.issue}</p>
+          <p className="text-[13px] text-[#6B6656] leading-relaxed">{flag.why_it_matters}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [file, setFile] = useState(null);
+  const [fileName, setFileName] = useState("");
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState(null);
+  const fileInputRef = useRef(null);
+
+  function handleFileSelect(e) {
+    const selected = e.target.files[0];
+    if (!selected) return;
+    setFile(selected);
+    setFileName(selected.name);
+    setErrorMessage(null);
+    setResult(null);
+  }
+
+  async function handleReview() {
+    if (!file) return;
+    setLoading(true);
+    setErrorMessage(null);
+    setResult(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/review", {
+        method: "POST",
+        body: formData
+      });
+      const data = await res.json();
+
+      if (data.error) {
+        setErrorMessage(data.error);
+      } else {
+        setResult(data);
+      }
+    } catch (e) {
+      setErrorMessage("Something went wrong reaching the server. Check that app.py is running.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function reset() {
+    setFile(null);
+    setFileName("");
+    setResult(null);
+    setErrorMessage(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  return (
+    <div className="flex h-screen">
+      <aside className="w-[400px] shrink-0 bg-[#14212C] text-[#F7F4EE] flex flex-col p-9 gap-6">
+        <div>
+          <p className="text-[11px] font-mono tracking-[0.14em] uppercase text-[#C08A2E] mb-2">Reasons, not just reports</p>
+          <h1 className="font-voice text-[24px] leading-[1.2] text-[#F7F4EE]">Spending review agent</h1>
+          <p className="text-[13px] text-[#8FA3AE] mt-3 leading-relaxed">Upload an expense log. The agent decides what's worth your attention and explains why.</p>
+        </div>
+
+        <div className="h-px bg-[#24333F]"></div>
+
+        <div className="flex flex-col gap-2 flex-1 min-h-0">
+          <label className="text-[12px] font-mono text-[#8FA3AE]">expense log (CSV)</label>
+          <div className="flex-1 min-h-[180px] border border-dashed border-[#2C3D49] rounded-md flex flex-col items-center justify-center gap-3 px-6 text-center">
+            {fileName ? (
+              <React.Fragment>
+                <p className="text-[13px] text-[#F7F4EE] font-mono">{fileName}</p>
+                <p className="text-[12px] text-[#5C6F7A]">ready to review</p>
+              </React.Fragment>
+            ) : (
+              <p className="text-[13px] text-[#5C6F7A]">No file selected yet</p>
+            )}
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv"
+            onChange={handleFileSelect}
+            className="text-[12px] text-[#8FA3AE] file:mr-3 file:py-2 file:px-3 file:rounded-md file:border-0 file:bg-[#1C2C38] file:text-[#F7F4EE] file:text-[12px] file:cursor-pointer"
+          />
+        </div>
+
+        <ErrorBanner message={errorMessage} onDismiss={() => setErrorMessage(null)} />
+
+        <div className="flex gap-2">
+          <button
+            onClick={handleReview}
+            disabled={loading || !file}
+            className="flex-1 bg-[#C08A2E] hover:bg-[#AD7A28] disabled:opacity-50 text-[#2C1D06] font-medium text-[14px] rounded-md py-3.5 transition-colors"
+          >
+            {loading ? "Reviewing…" : "Review spending"}
+          </button>
+          {(file || result) && !loading && (
+            <button
+              onClick={reset}
+              className="px-4 bg-[#1C2C38] hover:bg-[#243645] text-[#8FA3AE] text-[13px] rounded-md transition-colors"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      </aside>
+
+      <main className="flex-1 overflow-y-auto results px-8 py-8">
+        <div className="max-w-2xl mx-auto">
+          {!result && !loading && (
+            <div className="h-full flex items-center justify-center">
+              <p className="text-[14px] text-[#B5AF9C] font-voice italic">Results will appear here once you review a log.</p>
+            </div>
+          )}
+
+          {loading && (
+            <div className="flex items-center gap-2 text-[13px] text-[#8A8578] font-mono">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#C08A2E] animate-pulse"></span>
+              analyzing entries…
+            </div>
+          )}
+
+          {result && (
+            <div className="flex flex-col gap-6">
+              <div>
+                <p className="text-[12px] font-mono text-[#B5AF9C] uppercase tracking-wide mb-2">
+                  Summary · {result.total_entries_reviewed} entries reviewed
+                </p>
+                
+                <p className="font-voice text-[18px] leading-[1.6] text-[#2A2823]">{result.summary}</p>
+              </div>
+              {result.duplicate && (
+                <p className="text-[12px] font-mono text-[#854F0B] bg-[#FAEEDA] px-3 py-2 rounded-md mb-4">
+                  {result.message}
+                </p>
+                )}
+              {result.flags && result.flags.length > 0 && (
+                <div>
+                  <p className="text-[12px] font-mono text-[#B5AF9C] uppercase tracking-wide mb-3">
+                    {result.flags.length} thing{result.flags.length === 1 ? "" : "s"} worth reviewing
+                  </p>
+                  <div className="flex flex-col gap-3">
+                    {result.flags.map((flag, i) => (
+                      <FlagCard key={i} flag={flag} index={i} />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+{% endraw %}
+</script>
+</body>
+</html>
