@@ -2,5 +2,4 @@ date,vendor,category,total,currency,total_matches_items,low_confidence,items_sum
 
 05/08/2026,Wonderful Meals,Food,350,K,True,,"Chicken Curry (qty 1, 200); Chapatti (15) (qty 1, 150)"
 2026-07-29,HUNGRY LION,dining,100.0,,True,False,"The Big One (qty 2, 100.0)"
-2026-07-29,HUNGRY LION,dining,100.0,,True,False,"The Big One (qty 2, 100.0)"
-2026-07-29,HUNGRY LION,dining,100.0,,True,False,"The Big One (qty 2, 100.0)"
+

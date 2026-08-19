@@ -10,11 +10,11 @@ client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 TEXT_MODEL = os.getenv("GROQ_TEXT_MODEL")
 
 
-def load_expense_log(csv_file="expense_log.csv"):
+def load_expense_log(csv_file="messy_expense_log_test.csv"):
     with open(csv_file, "r", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         return list(reader)
-    ###
+    
 def to_number(value):
     """Needed by check_similar_entries below. Add this if you don't already have it here."""
     if value is None:
@@ -43,7 +43,8 @@ tools = [
         "type": "function",
         "function": {
             "name": "check_similar_entries",
-            "description": "Check the expense log for other entries from the same vendor, or with a similar amount. Use this when you notice something that might be a duplicate or pattern, before deciding whether to flag it.",
+            "description": "Check the expense log for other entries from the same vendor, or with a similar amount. "
+            "Use this when you notice something that might be a duplicate or pattern, before deciding whether to flag it.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -59,8 +60,7 @@ tools = [
 #STEP 3: Review spending entries
 def review_spending(entries):
     content_hash = hash_entries(entries)
-    existing = find_review_by_hash(content_hash)
-    print(f"[DEBUG] content_hash: {content_hash}") 
+    print(f"[DEBUG] content_hash: {content_hash}")
     existing = find_review_by_hash(content_hash)
     print(f"[DEBUG] existing found: {existing is not None}")
     if existing:
@@ -95,6 +95,8 @@ attention.
 
 Only flag things genuinely visible in the data below. Do not invent 
 patterns, vendors, or amounts not present in the log.
+
+
 {past_context}
 EXPENSE LOG:
 {entries_text}
@@ -119,7 +121,8 @@ Respond with JSON:
     return result
 
 #STEP 3 — the new agent-loop function, added alongside review_spending
-def review_spending_with_tools(entries):
+def review_spending_with_tools(entries, max_tool_calls=3):
+    tool_call_count = 0
     messages = [{"role": "user", "content": f"""You are a financial review agent analyzing 
 a small business or personal expense log. You are not given specific instructions on what 
 to check. Decide for yourself what's worth investigating, based on what's actually useful 
@@ -138,26 +141,46 @@ continue reviewing the rest of the log for any other issues before producing you
 Your final review should be as thorough as if you had never used any tool at all — the tool 
 is there to verify a specific suspicion, not to shortcut the rest of your analysis.
 
-You have access to check_similar_entries — use it whenever you notice something that might 
-be a duplicate or pattern, to confirm it against the real data rather than guessing.
+Only reference a tool result in your reasoning if you actually called that 
+tool and received a result in this conversation. Never state or imply that 
+something was "verified" or "checked" unless a real tool call happened.
 
-Only flag things genuinely visible in the data — do not invent patterns, vendors, or 
-amounts not present in the log. Each flag needs a specific, concrete reason, not a generic 
-one like "may indicate fraud or error.
+You have a limited number of tool calls available (max {max_tool_calls}). Use them only for 
+genuine suspicions worth verifying — not for routine checks you could reasonably infer from 
+the data itself. Prioritize the most important suspicion first.
+
+When you see two entries with the same vendor and similar amount, do not assume this is a 
+duplicate. Consider whether the expense type is naturally recurring (fuel, groceries, daily 
+meals, transit) — these commonly repeat at similar amounts on different days as ordinary, 
+separate transactions, not errors. Only flag as a likely duplicate if the date is IDENTICAL 
+(not just close) and the amount is exact, or if something else about the entries (identical 
+timestamp, identical item description down to unusual specifics) suggests they're really the 
+same transaction recorded twice, not two real, separate purchases of a similar kind.
+
 After using any tool, you MUST still produce a complete set of flags covering everything 
 worth attention in the ENTIRE log — not just the item you used a tool to verify. If your 
 summary mentions something (e.g. missing currency data, spending concentration), it must 
 also appear as its own flag if it's genuinely worth attention. Do not let tool use become 
 a reason to shorten your final flag list.
-"currency": the currency symbol or code if identifiable, else null
-"
+
+Only flag things genuinely visible in the data — do not invent patterns, vendors, or 
+amounts not present in the log. Each flag needs a specific, concrete reason, not a generic 
+one like "may indicate fraud or error."
+
+Only reference a tool result in your reasoning if you actually called that 
+tool and received a result in this conversation. Never state or imply that 
+something was "verified" or "checked" unless a real tool call happened.
+
+After using any tool, you MUST still produce a complete set of flags...
 
 EXPENSE LOG:
 {json.dumps(entries, indent=2)}
 
 Once you're confident in your findings, respond with final JSON: 
 summary (specific, plain-language), flags (each with "issue" and "why_it_matters" — both 
-specific to the actual data, not generic), total_entries_reviewed."""}]
+specific to the actual data, not generic), total_entries_reviewed
+
+    """}]
 
     for _ in range(5):
         response = client.chat.completions.create(
@@ -169,9 +192,21 @@ specific to the actual data, not generic), total_entries_reviewed."""}]
         msg = response.choices[0].message
 
         if msg.tool_calls:
+            if tool_call_count >= max_tool_calls:
+                messages.append(msg)
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": msg.tool_calls[0].id,
+                    "content": "Tool call budget exhausted. Proceed to your final answer using what you already know."
+                })
+                continue
+
+            print(f"[DEBUG] Agent called {len(msg.tool_calls)} tool(s):")
             messages.append(msg)
             for call in msg.tool_calls:
+                tool_call_count += 1
                 args = json.loads(call.function.arguments)
+                print(f"  - {call.function.name}({call.function.arguments})")
                 result = check_similar_entries(entries, **args)
                 messages.append({
                     "role": "tool",
@@ -181,14 +216,8 @@ specific to the actual data, not generic), total_entries_reviewed."""}]
         else:
             raw = msg.content.strip().replace("```json", "").replace("```", "").strip()
             return json.loads(raw)
-        if msg.tool_calls:
-         print(f"[DEBUG] Agent called {len(msg.tool_calls)} tool(s):")
-         for call in msg.tool_calls:
-             print(f"  - {call.function.name}({call.function.arguments})")
-    messages.append(msg)
 
     return {"summary": "Agent did not converge in time.", "flags": [], "total_entries_reviewed": 0}
-
 
 if __name__ == "__main__":
     entries = load_expense_log()
