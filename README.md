@@ -1,32 +1,37 @@
 # Spending Review Agent
 
-An AI agent that reviews an uploaded expense log and decides for itself what's worth a human's attention, not a fixed checklist, a genuine judgment call, grounded strictly in the data it's given.
+An AI agent that reviews an uploaded expense log and decides for itself what's worth a human's attention  not a fixed checklist, a genuine judgment call, grounded strictly in the data it's given, and able to call a real tool mid-reasoning to verify a suspicion before flagging it.
 
 ## What it does
 
 1. Accepts an **uploaded CSV** expense log
-2. Checks whether this exact data has been reviewed before, by content hash, if so, returns the prior result instantly instead of re-analyzing
-3. If it's new data, the agent **reasons over the entire log** and decides what's worth flagging,duplicates, unusual amounts, unresolved data-quality issues, spending concentration, or anything else that seems genuinely worth a second look
-4. Produces a plain-language **summary** and a list of specific **flags**, each with a reason
-5. **Saves every review** to a database, so future reviews can reference recent history to notice trends across time, without treating that history as fact about the current data
+2. Checks whether this exact data has been reviewed before, by content hash if so, returns the prior result instantly instead of re-analyzing
+3. If it's new data, the agent **reasons over the entire log** with no fixed checklist, deciding for itself what's worth investigating
+4. When it's uncertain about something,  a possible duplicate, a suspicious pattern  it can **call a real tool** to check the data directly, rather than guessing, before continuing its review
+5. Produces a plain-language **summary** and a list of specific **flags**, each with a concrete reason
+6. **Saves every review** to a database, so future reviews can reference recent history to notice trends across time without treating that history as fact about the current data
 
 ## Why it's built this way
 
-Most of the projects earlier in this series follow a single-question, single-answer shape: input in, one grounded response out. This one is different by design, it's meant to demonstrate a genuinely agentic capability, deciding *what* to check rather than just *how* to answer a fixed question.
+This project was built specifically to demonstrate and test genuine agentic capability: not a single question answered once, but an agent that plans its own investigation, uses tools when it needs more information, and reconciles what it finds into one coherent, thorough final answer.
 
-**Validating that this actually works**, not just that it runs, meant deliberately planting a known test case: the same receipt uploaded multiple times, specifically to see whether the agent would notice the repetition on its own and flag it as a likely duplicate. It did  unprompted, without being told duplicates were the specific thing being tested.
+**Validating the core judgment** meant deliberately planting a known test case: the same receipt uploaded multiple times, specifically to see whether the agent would notice the repetition on its own and flag it as a likely duplicate. It did, unprompted.
 
-**Memory was added carefully, not just functionally.** Past reviews are fed back into the prompt as context for noticing trends, with an explicit instruction that they are the agent's own prior output, not verified fact about the current data. Without that boundary, there's a real risk of the agent citing a stale or even wrong past conclusion as if it were established truth.
+**Tool-calling and the agent loop** took three honest rounds of tuning to get right. The first version, with tool-calling wired in but under a thinner prompt, produced worse output than no tool-calling at all, not a tool problem, a prompt problem. The second round fixed that but revealed the agent treating a single verified suspicion as if it completed the whole task, missing everything else in the log. The third round closed that gap, and the resulting agent didn't just match a well-tuned single prompt it caught something the single-pass version missed, by investigating two separate suspicions independently rather than reading the log in one static pass.
 
-**Duplicate detection lives at the same layer as memory**, and for a related reason: uploading the same file twice wastes a real API call, but it also risks warping the agent's sense of what's a genuine repeated pattern versus a repeated test upload. Catching exact duplicates by content hash, before any analysis runs, keeps both the API usage and the memory layer honest.
+**Guardrails were added and then stress-tested against a 20-entry dataset built with a known answer key** : Genuine duplicates, deliberate near-duplicates designed to trigger false positives, a real outlier, missing fields, inconsistent formatting, and a repeat of an earlier documented false-positive pattern. The agent correctly avoided the earlier false-positive trap, caught one genuine near-duplicate misfire (two ordinary recurring fuel purchases flagged as suspicious), and after one targeted fix, correctly distinguished real duplicates from normal recurring spending while also independently catching a data-quality issue in the log's own validation field that wasn't part of the original test design.
+
+**Memory was added carefully, with an explicit boundary**: past reviews are fed back as context for noticing trends, with an instruction that they are the agent's own prior output, not verified fact about the current data.
+
+**Duplicate detection lives at the same layer as memory**, catching exact re-uploads by content hash before any API call runs — protecting both cost and the integrity of what "recent history" actually means to the agent.
 
 ## Tech stack
 
 - Python, Flask
-- Groq API for the reasoning itself
+- Groq API - text reasoning with native tool-calling support
 - PostgreSQL (hosted on Neon) for persistent review storage and memory
 - React (CDN, no build step) + Tailwind CSS for the interface
-- Model name centralized in `.env`, consistent with the rest of this project series
+- Model name centralized in `.env` rather than hardcoded  a decision that paid off directly when the underlying model was deprecated mid-project and every project using this pattern needed only a one-line config change, not a code change
 
 ## Setup
 
@@ -41,7 +46,7 @@ pip install -r requirements.txt
 Create a `.env` file:
 ```
 GROQ_API_KEY=your_key_here
-GROQ_TEXT_MODEL=llama-3.3-70b-versatile
+GROQ_TEXT_MODEL=openai/gpt-oss-120b  #Changed from Llama 3.3 70B which was decommissioned on August 16, 2026
 DATABASE_URL=postgresql://user:password@host/dbname
 ```
 
@@ -61,7 +66,7 @@ Visit `http://127.0.0.1:5003`
 ```
 spending-review-agent/
 ├── app.py                  # Flask route handling file upload and review
-├── review_agent.py          # core reasoning logic, memory context, duplicate check
+├── review_agent.py          # core reasoning logic, tool-calling loop, memory context, duplicate check
 ├── db.py                     # Postgres connection, schema, persistence, hashing
 ├── templates/
 │   └── index.html              # React + Tailwind upload and results interface
@@ -72,13 +77,14 @@ spending-review-agent/
 
 ## Related writing
 
-- [Building an Agent That Decides What to Check, Not Just How to Answer](https://salifyataala.medium.com/building-an-agent-that-decides-what-to-check-not-just-how-to-answer-e9f63a4fc418?postPublishedType=initial) : the agent's core reasoning capability, validated with a planted duplicate-detection test
-- [Giving an Agent Memory, Without Letting It Confuse Memory for Fact](https://salifyataala.medium.com/giving-an-agent-memory-without-letting-it-confuse-memory-for-fact-cd6ceef465de?postPublishedType=initial) : persistence, memory, and duplicate detection
+- [Building an Agent That Decides What to Check, Not Just How to Answer](https://medium.com/@salifyataala/building-an-agent-that-decides-what-to-check-not-just-how-to-answer-e9f63a4fc418) : The agent's core reasoning capability, validated with a planted duplicate-detection test
+- [Giving an Agent Memory, Without Letting It Confuse Memory for Fact](https://medium.com/@salifyataala/giving-an-agent-memory-without-letting-it-confuse-memory-for-fact-cd6ceef465de) : Persistence, memory, and duplicate detection
+- [Adding a Real Agent Loop: Three Rounds of Finding Out Why It Wasn't Enough](https://medium.com/@salifyataala/adding-a-real-agent-loop-three-rounds-of-finding-out-why-it-wasnt-enough-a314f0a3837c) : Tool-calling, guardrails, and a genuine false-positive finding
+- [Testing an Agent Against a Dataset Built to Trick It](https://medium.com/@salifyataala/testing-an-agent-against-a-dataset-built-to-trick-it-7f1e819b6e37) : Validating everything above against a larger, deliberately messy dataset
 
 ## Status
 
-Core reasoning, memory, and duplicate detection are working and tested, including a deliberately planted test case to validate the agent's judgment rather than just its ability to summarize. Tested so far against a small, mostly hand-built dataset. 
-The next real test is a larger, messier, more realistic expense log. Tool-calling and a full agent loop (letting the agent choose to call specific lookup functions rather than reasoning over one static blob of data) are a planned next step, not yet built.
+Core reasoning, memory, duplicate detection, tool-calling, and a real agent loop are all working and tested — including against a deliberately messy, larger dataset built specifically to expose false positives, not just confirm correct behavior. Guardrails have been tuned through multiple documented rounds of real failure, not assumed correct on the first attempt. Known next step: a proper multi-tenant setup is not yet built this currently analyzes one uploaded file per session rather than serving multiple ongoing clients.
 
 ---
 
